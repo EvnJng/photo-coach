@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>감성 카메라 코치</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #111; color: #eee; font-family: -apple-system, sans-serif; min-height: 100vh; }
+  .screen { display: none; flex-direction: column; min-height: 100vh; padding: 16px; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); gap: 12px; }
+  .screen.on { display: flex; }
+  button { font: inherit; border: none; border-radius: 10px; padding: 12px 16px; background: #333; color: #eee; }
+  button.main { background: #f0c36a; color: #111; font-weight: 700; }
+  h1 { font-size: 22px; } h2 { font-size: 15px; color: #f0c36a; margin-top: 8px; }
+  .sub { color: #aaa; font-size: 14px; line-height: 1.5; }
+  .back { align-self: flex-start; padding: 6px 10px; font-size: 14px; }
+
+  .card { display: flex; gap: 12px; align-items: center; background: #1c1c1c; border-radius: 12px; padding: 12px; text-align: left; width: 100%; }
+  .sw { width: 52px; height: 52px; border-radius: 10px; flex-shrink: 0; }
+  .card b { display: block; font-size: 16px; margin-bottom: 2px; }
+  .card span { color: #aaa; font-size: 13px; line-height: 1.4; }
+  img.sw { object-fit: cover; }
+  .gallery { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px; }
+  .gallery img { flex: 0 0 auto; height: 240px; width: auto; min-width: 150px; max-width: 85%; scroll-snap-align: start; object-fit: cover; border-radius: 8px; background: #222; }
+  #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.95); display: none; align-items: center; justify-content: center; z-index: 9; }
+  #viewer img { max-width: 100%; max-height: 100%; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tags a { color: #eee; text-decoration: none; background: #2b2b2b; border: 1px solid #444; border-radius: 20px; padding: 6px 12px; font-size: 13px; }
+  .tags span {background: #262626; border-radius: 20px; padding: 4px 10px; font-size: 13px; }
+  .big-btns { display: grid; gap: 10px; margin-top: auto; }
+  .big-btns button { padding: 18px; font-size: 17px; }
+
+  .step-no { color: #f0c36a; font-size: 13px; }
+  .step-title { font-size: 22px; font-weight: 700; line-height: 1.35; }
+  .value { font-size: 44px; font-weight: 800; color: #f0c36a; }
+  .step-why { color: #ccc; font-size: 15px; line-height: 1.6; }
+  .step-tip { background: #222; padding: 12px; border-radius: 10px; font-size: 14px; line-height: 1.6; }
+  .bar { height: 4px; background: #333; border-radius: 4px; overflow: hidden; }
+  .bar div { height: 100%; background: #f0c36a; }
+  .nav { display: flex; gap: 8px; margin-top: auto; }
+  .nav button { flex: 1; }
+
+  .cam { position: relative; width: 100%; background: #000; border-radius: 12px; overflow: hidden; }
+  .cam video { display: block; width: 100%; height: auto; }
+  .grid { position: absolute; inset: 0; pointer-events: none; }
+  .camMsg { padding: 40px 16px; text-align: center; color: #aaa; }
+  .tip { background: #222; padding: 12px; border-radius: 10px; font-size: 14px; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<section id="home" class="screen on">
+  <h1>어떤 느낌으로 찍을까요?</h1>
+  <h2>📁 내 레퍼런스에서 뽑은 스타일</h2>
+  <div id="listRef" style="display:grid;gap:8px"></div>
+  <h2>🔥 요즘 인기 스타일</h2>
+  <div id="listPop" style="display:grid;gap:8px"></div>
+</section>
+
+<section id="style" class="screen">
+  <button class="back" onclick="show('home')">← 목록</button>
+  <h1 id="sName"></h1>
+  <div class="gallery" id="sGallery"></div>
+  <div class="sub" style="font-size:11px">← 옆으로 넘겨보기 · 탭하면 크게 · 예시: 내 레퍼런스 사진·영상 장면 / Unsplash</div>
+  <div class="sub" id="sDesc"></div>
+  <div class="tags" id="sTags"></div>
+  <div class="sub" id="sRef"></div>
+  <h2>🔍 더 많은 예시 보러 가기</h2>
+  <div class="tags" id="sSearch"></div>
+  <div class="big-btns">
+    <button class="main" onclick="startSteps('shoot')">📷 지금 찍을래요</button>
+    <button onclick="startSteps('edit')">🖼 이미 찍었어요 (편집하기)</button>
+  </div>
+</section>
+
+<section id="steps" class="screen">
+  <button class="back" onclick="show('style')">← 스타일</button>
+  <div class="bar"><div id="bar"></div></div>
+  <div class="step-no" id="stNo"></div>
+  <div class="step-title" id="stTitle"></div>
+  <div class="value" id="stValue"></div>
+  <div class="step-why" id="stWhy"></div>
+  <div class="step-tip" id="stTip"></div>
+  <div class="nav">
+    <button onclick="move(-1)">← 이전</button>
+    <button class="main" id="nextBtn" onclick="move(1)">다음 →</button>
+  </div>
+</section>
+
+<section id="camera" class="screen">
+  <button class="back" onclick="stopCam(); show('style')">← 스타일</button>
+  <div class="cam">
+    <video id="video" autoplay playsinline muted></video>
+    <svg class="grid" id="grid" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+    <div class="camMsg" id="camMsg">카메라를 켜는 중...</div>
+  </div>
+  <div class="tip" id="camTip"></div>
+  <div class="sub">※ 이 화면은 구도 연습용이에요. 실제 촬영은 아이폰 카메라 앱에서 같은 구도로 찍으세요. (설정 → 카메라 → '격자' 켜기)</div>
+</section>
+
+<div id="viewer" onclick="this.style.display='none'"><img alt=""></div>
+
+<script>
+/* =========================================================
+   스타일 데이터
+   edit 단계의 이름은 아이폰 '사진' 앱 → 편집 → 조절 메뉴 이름 그대로예요.
+   ========================================================= */
+const STYLES = [
+{
+  id: "golden", search: ["golden hour street photography japan","goldenhour","golden hour street photography tips"], photos: ["레퍼런스/KakaoTalk_20261220_175558831.jpg","레퍼런스/KakaoTalk_20261220_175558831_01.jpg","레퍼런스/KakaoTalk_20261220_175558831_06.jpg","레퍼런스/KakaoTalk_20261220_175558831_05.jpg","레퍼런스/KakaoTalk_20261220_175558831_02.jpg","레퍼런스/KakaoTalk_20261220_175558831_03.jpg","https://images.unsplash.com/photo-1694708310567-e74ab500fbbe","https://images.unsplash.com/photo-1584116573363-8de6d6bcac78"],
+  group: "ref", name: "골든아워 스트리트",
+  color: "linear-gradient(135deg,#e9b872,#4f6d8f)",
+  desc: "해 질 녘 낮은 햇빛이 건물·간판 한쪽만 비추고, 나머지는 그림자로 깊게 떨어지는 거리 사진. 크림빛 밝은 부분 + 보랏빛 하늘이 핵심.",
+  tags: ["강한 옆빛", "긴 그림자", "망원 2~3x", "따뜻한 하이라이트"],
+  ref: "레퍼런스: 일본 거리 사진 6장(간판·버스·우체국)",
+  grid: "thirds",
+  shoot: [
+    ["시간을 맞추세요", "해 지기 1~2시간 전", "해가 낮을수록 빛이 옆으로 들어와서 벽 한쪽만 밝고 그림자가 길게 생겨요. 한낮에는 이 느낌이 절대 안 나요.", "💡 날씨 앱에서 '일몰 시간'을 확인하고, 그 1시간 전에 나가세요."],
+    ["빛이 '반만' 드는 곳을 찾으세요", "벽 절반 빛 / 절반 그림자", "레퍼런스들은 전부 빛과 그림자가 한 화면에 같이 있어요. 간판, 신호등, 버스처럼 색 있는 물체가 빛 속에 있으면 최고예요.", "💡 해를 등지고 섰을 때 옆으로 보이는 건물을 보세요."],
+    ["멀리서 확대해서 찍으세요", "2x 또는 3x", "망원으로 찍으면 배경이 가까워 보이고 건물이 겹겹이 쌓여 '사진가가 찍은' 느낌이 나요. 0.5x는 쓰지 마세요.", "💡 찍고 싶은 곳에서 10~20걸음 뒤로 물러나서 확대하세요."],
+    ["선을 똑바로 세우세요", "건물 세로선 = 격자 세로선", "건물 기둥·간판이 기울면 바로 아마추어처럼 보여요. 폰을 위로 꺾지 말고 수평으로 들어주세요.", "💡 간판이나 사람은 격자 선이 만나는 점에 두세요."],
+    ["노출을 내려서 찍으세요", "밝은 벽 탭 → ☀️ 아래로 (약 -0.7)", "화면을 길게 눌러 초점을 고정한 뒤 해 아이콘을 아래로 내리세요. 그림자가 까맣게 떨어져야 빛이 더 극적으로 보여요.", "💡 밝은 부분이 하얗게 날아가지 않을 정도까지만 내리세요."],
+    ["사람을 기다리세요", "빛 속으로 사람이 들어올 때", "구도를 잡아두고, 사람이 빛 드는 자리에 들어오는 순간 찍어요. 작게 들어가도 사진에 이야기가 생겨요.", "💡 연사(셔터를 왼쪽으로 밀기)로 여러 장 찍고 고르세요."],
+  ],
+  edit: [
+    ["노출", "-10", "전체를 살짝 어둡게 해서 저녁 분위기를 만들어요."],
+    ["하이라이트", "-35", "밝은 벽·하늘이 하얗게 날아간 걸 살려서 크림색 질감이 보이게 해요."],
+    ["그림자", "-15", "그림자를 더 깊게. 빛과 그림자 차이가 이 스타일의 핵심이에요."],
+    ["대비", "+20", "빛 받는 부분이 더 또렷하게 튀어나와요."],
+    ["블랙 포인트", "+5", "가장 어두운 곳을 확실히 검게 잡아줘요."],
+    ["채도", "-10", "색을 살짝 빼서 필름처럼 차분하게."],
+    ["활기", "+10", "채도를 뺀 만큼 간판·하늘 같은 주요 색만 다시 살려요."],
+    ["따뜻함", "+25", "햇빛을 노랗고 따뜻하게. 레퍼런스의 크림빛이 여기서 나와요."],
+    ["색조", "+8", "살짝 분홍(마젠타) 쪽으로. 하늘이 보랏빛으로 바뀌어요."],
+    ["선명도", "+10", "간판 글자, 벽 질감을 또렷하게."],
+    ["비네트", "+15", "가장자리를 살짝 어둡게 해서 시선을 가운데로."],
+    ["(선택) 그레인", "Lightroom 앱 → 효과 → 그레인 15", "아이폰 사진 앱엔 그레인이 없어요. 무료 Lightroom 앱에서 필름 입자를 더하면 완성도가 확 올라가요."],
+  ]
+},
+{
+  id: "a24", search: ["a24 cinematic photography warm","cinematicphotography","A24 look color grading"], photos: ["레퍼런스/frames/a24_0.jpg","레퍼런스/frames/a24_1.jpg","레퍼런스/frames/a24_4.jpg","레퍼런스/frames/a24_5.jpg","레퍼런스/frames/a24_3.jpg","https://images.unsplash.com/photo-1551783037-abc1c6093c85","https://images.unsplash.com/photo-1580174377035-874a24fa3049","https://images.unsplash.com/photo-1582016617181-af649582cb65","https://images.unsplash.com/photo-1602016082275-1c502e6d8100"],
+  group: "ref", name: "A24 골든 무드",
+  color: "linear-gradient(135deg,#d99a4e,#3a2a1e)",
+  desc: "영화 같은 호박색 톤. 역광 실루엣, 넓은 풍경 속 작은 사람, 커튼·피부 같은 질감 클로즈업을 섞어 '여행 영화' 느낌을 내요.",
+  tags: ["역광 실루엣", "호박색 톤", "뿌연 공기감", "가로로 긴 화면"],
+  ref: "레퍼런스: 예시2 (A24 영감 여행 몽타주)",
+  grid: "letterbox",
+  shoot: [
+    ["해를 정면에 두세요", "역광 (해 → 사람 → 나)", "사람이 해를 등지고 서면 얼굴은 어둡고 윤곽만 빛나는 실루엣이 생겨요.", "💡 해가 수평선 가까이 있을 때(일몰 30분 전)가 가장 예뻐요."],
+    ["노출을 많이 내리세요", "☀️ 아래로 -1.0 이상", "하늘 색을 살리고 사람은 검은 실루엣으로 만들어요. 얼굴이 보이면 아직 밝은 거예요.", "💡 하늘을 탭해서 초점·노출을 하늘에 맞추면 쉬워요."],
+    ["사람을 작게 넣으세요", "화면의 1/10 크기", "넓은 바다·사막·도시 속에 사람이 작게 있으면 영화의 한 장면처럼 쓸쓸하고 커 보여요.", "💡 1x로 멀리서. 사람은 아래쪽 1/3 선에."],
+    ["질감 컷을 섞으세요", "커튼, 모래, 피부, 창문 빛", "풍경만 있으면 지루해요. 아주 가까이 찍은 질감 컷이 사이사이 들어가야 '영상미'가 생겨요.", "💡 빛이 비치는 천이나 손을 가까이 찍어보세요."],
+    ["영상이라면 고정하세요", "한 컷 3~5초, 움직이지 않기", "이 스타일 영상은 카메라가 거의 안 움직여요. 폰을 난간이나 벽에 기대서 고정하고 찍으세요.", "💡 설정 → 카메라 → 비디오 녹화 → '4K 24fps'로 바꾸면 영화 같은 움직임이 나요."],
+  ],
+  edit: [
+    ["자르기", "16:9 (가로)", "가로로 긴 화면이 영화 느낌의 출발점이에요. 편집 → 자르기 → 오른쪽 위 비율 아이콘 → 16:9."],
+    ["노출", "-15", "전체를 어둡게 해서 저녁 톤을 깔아요."],
+    ["하이라이트", "-40", "해 주변 하늘의 색을 살려요."],
+    ["그림자", "-30", "실루엣을 더 검게."],
+    ["대비", "+10", "윤곽을 살짝 또렷하게."],
+    ["블랙 포인트", "-15", "가장 어두운 곳을 살짝 띄워서 뿌연 필름 느낌을 내요. (마이너스 = 검정이 회색빛으로)"],
+    ["채도", "-15", "색을 빼서 오래된 영화처럼."],
+    ["따뜻함", "+40", "호박색 톤의 핵심. 과하다 싶을 만큼 올려요."],
+    ["색조", "+10", "살짝 분홍빛을 섞어 노을 느낌을 더해요."],
+    ["명료도", "-10", "마이너스로 내리면 공기가 뿌옇게 보여요. 아지랑이 느낌."],
+    ["비네트", "+25", "가장자리를 어둡게 해서 영화관 화면처럼."],
+  ]
+},
+{
+  id: "night", search: ["cinematic night photography blue hour city","nightphotography","cinematic night photography iphone"], photos: ["레퍼런스/frames/night2_0.jpg","레퍼런스/frames/night1_2.jpg","레퍼런스/frames/night2_2.jpg","레퍼런스/frames/night1_0.jpg","레퍼런스/frames/night1_4.jpg","레퍼런스/frames/night2_4.jpg","레퍼런스/frames/night1_1.jpg","레퍼런스/frames/night2_1.jpg","레퍼런스/frames/night2_3.jpg","https://images.unsplash.com/photo-1495430288918-03be19c7c485","https://images.unsplash.com/photo-1517328894681-0f5dfabd463c","https://images.unsplash.com/photo-1516900557549-41557d405adf","https://images.unsplash.com/photo-1453413453658-27fec8f43f29"],
+  group: "ref", name: "나이트 시네마",
+  color: "linear-gradient(135deg,#1d3446,#0a0f14)",
+  desc: "'존재하지 않는 영화의 한 장면'. 해 진 뒤 도시 불빛, 편의점·가로등 앞 실루엣, 청록색 그림자와 어둡게 가라앉은 톤.",
+  tags: ["블루아워", "청록 그림자", "실루엣", "도시 불빛 보케"],
+  ref: "레퍼런스: 예시 (뉴욕 야경), 영상 짜깁기 (한국 일상 필름)",
+  grid: "letterbox",
+  shoot: [
+    ["시간을 맞추세요", "해 진 뒤 20~40분 (블루아워)", "하늘이 완전히 까맣지 않고 짙은 파랑일 때예요. 이때 도시 불빛과 하늘이 같이 살아나요.", "💡 완전히 밤이 되면 하늘이 그냥 검정이 돼요. 일몰 직후 바로 나가세요."],
+    ["빛나는 장소를 찾으세요", "편의점, 가로등, 야경, 자동차 불빛", "어두운 화면 속에 빛나는 한 곳이 있어야 영화 같아요. 레퍼런스의 편의점 컷이 딱 그 예예요.", "💡 형광등 초록빛 편의점은 이 스타일의 단골 장소예요."],
+    ["야간 모드를 끄세요", "노란 달 아이콘 → 끔", "야간 모드는 밤을 낮처럼 밝게 만들어서 분위기를 망쳐요. 어두운 건 어둡게 남겨야 해요.", "💡 대신 폰을 난간이나 벽에 대고 흔들리지 않게 찍으세요."],
+    ["노출을 내리세요", "☀️ 아래로 -1.0 ~ -1.5", "불빛만 남고 나머지는 어둠에 잠기게 해요.", "💡 불빛을 탭해서 노출을 불빛에 맞추세요."],
+    ["사람은 뒷모습이나 실루엣으로", "불빛 앞에 사람 세우기", "얼굴이 안 보여야 보는 사람이 상상을 해요. 그게 '영화의 한 장면' 느낌이에요.", "💡 사람은 3분할 왼쪽/오른쪽 선에, 불빛은 반대편에."],
+    ["영상이라면 길게, 고정해서", "한 컷 4~6초 + 자막", "짜깁기 영상은 고정된 컷 여러 개를 이어 붙인 거예요. 나중에 Edits 앱에서 짧은 문장 자막을 하단에 넣으면 완성.", "💡 자막은 흰색, 작게, 화면 아래 가운데."],
+  ],
+  edit: [
+    ["자르기", "16:9 (가로)", "가로로 길게 잘라 영화 화면 비율로."],
+    ["노출", "-20", "밤은 어두워야 밤이에요."],
+    ["휘도", "-10", "전체적인 밝은 느낌을 눌러 차분하게."],
+    ["하이라이트", "-20", "불빛이 하얗게 번지지 않게."],
+    ["그림자", "-25", "어둠을 더 깊게."],
+    ["대비", "+15", "불빛과 어둠의 차이를 키워요."],
+    ["블랙 포인트", "-10", "검정을 살짝 띄워 필름 느낌. 완전 새까만 것보다 고급스러워요."],
+    ["채도", "-20", "색을 빼서 차갑고 차분하게."],
+    ["따뜻함", "-30", "파란빛으로. 블루아워 하늘이 더 짙어져요."],
+    ["색조", "-10", "초록 쪽으로. 청록색 그림자가 여기서 나와요."],
+    ["비네트", "+30", "가장자리를 어둡게 눌러 불빛에 시선 집중."],
+    ["(선택) 그레인", "Lightroom 앱 → 효과 → 그레인 25", "밤 사진은 입자가 있어야 '필름 영화' 느낌이 나요."],
+  ]
+},
+{
+  id: "flash", search: ["flash photography film aesthetic","flashphotography","iphone flash photography aesthetic"], photos: ["https://images.unsplash.com/photo-1610219205006-bee76272c5a8","https://images.unsplash.com/photo-1610219211971-cdcde845f380","https://images.unsplash.com/photo-1749634947199-de84237b2773","https://images.unsplash.com/photo-1610219220910-50375e1f5b0a"],
+  group: "pop", name: "플래시 스냅",
+  color: "linear-gradient(135deg,#f5f0e6,#5a4a3a)",
+  desc: "플래시를 정면으로 터뜨린 날것의 스냅. 피사체는 하얗게 튀고 배경은 평범한 장소. 흔들림·기울어짐도 매력이에요.",
+  tags: ["직광 플래시", "가까이", "약간의 흔들림", "캔디드"],
+  ref: "인스타 90년대 디카·필름 똑딱이 감성 트렌드",
+  grid: "thirds",
+  shoot: [
+    ["플래시를 켜세요", "⚡ 아이콘 → '켬'", "'자동'이 아니라 꼭 '켬'이에요. 밝은 곳에서도 터뜨려야 이 느낌이 나요.", "💡 어두운 실내·밤 거리에서 효과가 가장 커요."],
+    ["가까이 다가가세요", "1~2m 거리, 1x", "플래시는 멀리 안 닿아요. 가까이서 찍어야 사람은 밝고 배경은 자연스럽게 남아요.", "💡 0.5x로 더 가까이 가면 얼굴이 과장돼서 재밌는 컷이 나와요."],
+    ["포즈 말고 순간을", "말 걸면서 / 움직일 때 찍기", "'하나 둘 셋'보다 장난치거나 움직이는 순간이 진짜예요. 손이 흔들려 번진 것도 살려요.", "💡 연사로 찍고 제일 웃긴 한 장 고르기."],
+    ["살짝 기울여도 OK", "수평 무시", "이 스타일은 정돈된 구도보다 '막 찍은' 느낌이 중요해요.", "💡 단, 사람 얼굴은 화면 위쪽 1/3 근처에."],
+  ],
+  edit: [
+    ["노출", "+5", "플래시 받은 얼굴을 살짝 밝게."],
+    ["하이라이트", "-15", "얼굴·벽이 너무 하얗게 날아간 부분만 살려요."],
+    ["대비", "+20", "플래시 특유의 쨍한 느낌을 강조."],
+    ["블랙 포인트", "+10", "어두운 옷·배경을 확실히 검게."],
+    ["채도", "+5", "피부와 소품 색을 살짝 진하게."],
+    ["따뜻함", "+10", "플래시의 차가운 빛을 따뜻하게 중화."],
+    ["선명도", "+15", "디카로 찍은 듯한 또렷함."],
+    ["비네트", "+10", "가장자리를 살짝 눌러줘요."],
+    ["(선택) 그레인", "Lightroom 앱 → 효과 → 그레인 25", "입자를 넣으면 필름 똑딱이 느낌이 나요."],
+  ]
+},
+{
+  id: "stop", search: ["stop motion photo reel low angle wide","stopmotion","iphone stop motion photo reel tutorial"], photos: ["레퍼런스/frames/stop_0.jpg","레퍼런스/frames/stop_1.jpg","레퍼런스/frames/stop_3.jpg","https://images.unsplash.com/photo-1778656130064-8715087aabb4","https://images.unsplash.com/photo-1793184634407-7bbae8e2409b","https://images.unsplash.com/photo-1775326566757-b264c250599a","https://images.unsplash.com/photo-1784304724602-814b3c2cee31"],
+  group: "ref", name: "광각 스톱모션",
+  color: "linear-gradient(135deg,#2f6fb5,#c98a52)",
+  desc: "초광각으로 아래에서 올려 찍은 인물 + 진한 파란 하늘. 사진 여러 장을 빠르게 이어 붙여 '뚝뚝 끊기며 움직이는' 영상으로 만들어요.",
+  tags: ["0.5x 초광각", "로우앵글", "진한 파란 하늘", "스톱모션"],
+  ref: "레퍼런스: 편집 신기 (도쿄 스톱모션 + 시네마그래프)",
+  grid: "thirds",
+  shoot: [
+    ["초광각으로 바꾸세요", "0.5x", "초광각은 가까운 건 크게, 먼 건 작게 과장해요. 인물이 더 크고 역동적으로 보여요.", "💡 인물에게 1m 이내로 가까이 붙으세요."],
+    ["아래에서 올려 찍으세요", "폰을 허리~무릎 높이로", "아래에서 찍으면 사람이 커 보이고 하늘이 배경이 돼요. 레퍼런스처럼 하늘·건물이 뒤로 펼쳐져요.", "💡 맑은 날 오후, 하늘이 진한 파랑일 때 찍으세요."],
+    ["폰 위치를 고정하세요", "폰은 그대로, 사람만 움직이기", "스톱모션은 여러 장을 이어 붙여요. 폰이 움직이면 화면이 흔들려 보여요.", "💡 바닥이나 난간에 폰을 대고 찍으면 쉬워요."],
+    ["연속으로 찍으세요", "셔터를 왼쪽으로 밀어 연사 (또는 15~20장)", "사람이 걷거나 머리를 넘기는 동안 계속 찍어요. 이 사진들이 영상의 한 장면 한 장면이 돼요.", "💡 움직임은 천천히 크게 해달라고 하세요. (머리 넘기기, 돌아보기)"],
+  ],
+  edit: [
+    ["노출", "-5", "하늘 색을 살리기 위해 살짝 어둡게."],
+    ["하이라이트", "-30", "하늘을 진한 파랑으로."],
+    ["그림자", "+10", "역광에 어두워진 얼굴을 살려요."],
+    ["대비", "+25", "시네마틱한 강한 대비."],
+    ["활기", "+15", "파란 하늘과 피부색을 동시에 살려요."],
+    ["따뜻함", "+10", "피부는 따뜻하게 (하늘 파랑과 대비돼서 영화 색감)."],
+    ["선명도", "+10", "디테일을 또렷하게."],
+    ["비네트", "+20", "가장자리를 어둡게."],
+    ["같은 값 복사하기", "… → 편집 내용 복사 → 나머지 사진에 붙여넣기", "한 장만 보정하고 나머지 사진에 똑같이 적용해요. 사진 앱에서 사진 여러 장 선택 → … → '편집 내용 붙여넣기'."],
+    ["스톱모션으로 만들기", "Edits 앱 → 사진 15~20장 → 각 0.1~0.15초", "사진을 순서대로 넣고 한 장당 길이를 아주 짧게 줄이면 뚝뚝 끊기는 움직임이 돼요.", ],
+  ]
+},
+{
+  id: "wes", search: ["accidentally wes anderson","accidentallywesanderson","wes anderson style photography"], photos: ["https://images.unsplash.com/photo-1682234833798-acd5fd83836c","https://images.unsplash.com/photo-1704819401199-368cbdd60fb8","https://images.unsplash.com/photo-1682234833754-a5debf56f8db","https://images.unsplash.com/photo-1757640905792-3d8e7dc37c0c"],
+  group: "pop", name: "웨스 앤더슨",
+  color: "linear-gradient(135deg,#f2b6c1,#9fd8cb)",
+  desc: "정중앙 완벽 대칭, 정면에서 본 건물, 분홍·민트·노랑 파스텔. 동화책 한 페이지 같은 사진.",
+  tags: ["완벽 대칭", "정면", "파스텔", "여백"],
+  ref: "인스타 #accidentallywesanderson 으로 많이 쓰여요",
+  grid: "center",
+  shoot: [
+    ["파스텔 색 장소를 찾으세요", "분홍·민트·노랑 벽, 오래된 건물", "색이 이미 예쁜 장소가 반이에요. 레트로 가게, 수영장, 호텔 로비, 기차역이 단골이에요.", "💡 문, 창문, 계단처럼 좌우가 똑같은 곳이 좋아요."],
+    ["정면 정중앙에 서세요", "건물 정가운데 = 격자 가운데 선", "대상의 정확히 가운데에 서서, 폰을 완전히 수평·수직으로 들어요. 1cm만 어긋나도 티가 나요.", "💡 아이폰 격자를 켜면 중앙에 수평계(+ 표시)도 떠요. 두 십자가 겹칠 때 찍으세요."],
+    ["사람도 정가운데에", "정면, 무표정, 차렷", "사람을 넣는다면 한가운데 서서 카메라를 똑바로 보게 하세요. 웃지 않는 게 포인트.", "💡 사람은 작게, 건물이 주인공."],
+    ["여백을 남기세요", "1x, 한 걸음 뒤로", "주변 공간이 넉넉해야 그림 같은 느낌이 나요.", "💡 위아래 여백을 비슷하게 맞추세요."],
+  ],
+  edit: [
+    ["자르기 & 수평", "수평·수직 0으로 맞추기", "편집 → 자르기에서 기울기를 미세하게 조정해 완벽한 대칭을 만들어요."],
+    ["노출", "+10", "밝고 화사하게."],
+    ["하이라이트", "-20", "밝은 벽 색이 날아가지 않게."],
+    ["그림자", "+20", "그림자를 밝혀서 평면적인 동화 느낌."],
+    ["대비", "-10", "부드럽게 해서 파스텔을 살려요."],
+    ["채도", "+15", "파스텔 색을 또렷하게."],
+    ["활기", "+20", "분홍·민트를 더 살려요."],
+    ["따뜻함", "+15", "살짝 노랗게, 빈티지한 따뜻함."],
+    ["색조", "+10", "분홍빛을 더해 웨스 앤더슨 특유의 핑크 톤."],
+  ]
+},
+{
+  id: "japan", search: ["japanese airy film photography","filmphotography","japanese airy photo edit iphone"], photos: ["https://images.unsplash.com/photo-1621139151681-5ac8d73128ce","https://images.unsplash.com/photo-1656511527993-d531ef5606da","https://images.unsplash.com/photo-1609915356561-11d2c294a261","https://images.unsplash.com/photo-1752352462042-f4ad97d0f0ea"],
+  group: "pop", name: "일본 감성 맑은 필름",
+  color: "linear-gradient(135deg,#eef3f2,#a9c4c2)",
+  desc: "밝고 하얗게 뜬 화면, 낮은 대비, 살짝 청록빛. 흐린 날의 공기 같은 깨끗하고 담백한 사진.",
+  tags: ["밝게", "저대비", "청록빛", "여백 많이"],
+  ref: "핀터레스트 '日系' 'airy film' 스타일",
+  grid: "thirds",
+  shoot: [
+    ["부드러운 빛에서 찍으세요", "흐린 날, 그늘, 창가", "강한 햇빛보다 구름 낀 날의 고른 빛이 맞아요. 그림자가 거의 없어야 해요.", "💡 창가 커튼 너머 빛이 최고예요."],
+    ["노출을 올리세요", "☀️ 위로 +0.7", "약간 밝게 날아간 듯한 느낌이 이 스타일의 핵심이에요.", "💡 하늘이 하얗게 돼도 괜찮아요."],
+    ["여백을 크게 남기세요", "피사체는 작게, 화면의 2/3는 비우기", "하늘·벽·바다 같은 빈 공간이 담백한 분위기를 만들어요.", "💡 피사체는 3분할 아래쪽 점에."],
+  ],
+  edit: [
+    ["노출", "+25", "전체를 밝게 띄워요."],
+    ["휘도", "+20", "어두운 부분까지 환하게."],
+    ["하이라이트", "-20", "하늘 디테일은 조금 남겨요."],
+    ["그림자", "+30", "그림자를 없애듯 밝게."],
+    ["대비", "-25", "부드럽고 흐릿하게."],
+    ["블랙 포인트", "-20", "검정을 회색빛으로 띄워 필름의 물 빠진 느낌."],
+    ["채도", "-15", "색을 빼서 담백하게."],
+    ["따뜻함", "-10", "살짝 차갑게."],
+    ["색조", "-10", "초록 쪽으로. 청록빛 필름 느낌."],
+  ]
+},
+{
+  id: "bw", search: ["black and white street photography","blackandwhitephotography","black and white street photography tips"], photos: ["https://images.unsplash.com/photo-1621447847111-ea24b4267bce","https://images.unsplash.com/photo-1722666697817-f0ddf8a96a5e","https://images.unsplash.com/photo-1615547738923-cb83cd9c4bcd","https://images.unsplash.com/photo-1794509576750-41da2d2ee64c"],
+  group: "pop", name: "흑백 스트리트",
+  color: "linear-gradient(135deg,#ddd,#111)",
+  desc: "색을 빼고 빛·그림자·형태만 남기는 거리 사진. 강한 대비와 거친 입자.",
+  tags: ["흑백", "강한 대비", "그림자 패턴", "그레인"],
+  ref: "인스타 그레인 아날로그 트렌드",
+  grid: "thirds",
+  shoot: [
+    ["색 말고 빛을 보세요", "그림자 무늬, 역광, 창문 빛", "흑백은 색이 없어서 빛과 그림자의 모양이 전부예요. 줄무늬 그림자, 빛줄기를 찾으세요.", "💡 맑은 날 한낮의 강한 그림자도 흑백엔 잘 맞아요."],
+    ["노출을 내리세요", "☀️ 아래로 -0.7", "그림자를 깊게 떨어뜨려야 대비가 살아요.", "💡 빛 받는 부분을 탭해서 맞추세요."],
+    ["사람은 그림자와 빛 경계에", "빛 속으로 걸어 들어오는 순간", "어둠 속에서 사람만 빛에 드러나는 순간이 흑백 스트리트의 명장면이에요.", "💡 구도를 잡아두고 기다리세요."],
+  ],
+  edit: [
+    ["필터", "'실버톤' 또는 '느와르'", "편집 → 필터에서 흑백 필터를 먼저 고르세요. 그다음 아래 값으로 다듬어요."],
+    ["노출", "-5", "살짝 어둡게."],
+    ["하이라이트", "-20", "밝은 부분 디테일 살리기."],
+    ["그림자", "-30", "그림자를 깊게."],
+    ["대비", "+35", "흑백은 대비가 생명이에요."],
+    ["블랙 포인트", "+15", "검정을 확실히."],
+    ["명료도", "+20", "질감과 윤곽을 거칠게."],
+    ["비네트", "+25", "가장자리를 어둡게."],
+    ["(선택) 그레인", "Lightroom 앱 → 효과 → 그레인 35", "흑백은 입자를 많이 넣어도 잘 어울려요."],
+  ]
+},
+];
+
+/* ===== 화면 전환 ===== */
+function show(id) { document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === id)); scrollTo(0, 0); }
+
+/* ===== 예시 사진 ===== */
+// Unsplash 사진은 크기를 지정해서 가볍게 불러와요. 내 레퍼런스(로컬 파일)는 그대로.
+function img(p, w) { return p.startsWith("http") ? `${p}?w=${w}&q=75&auto=format` : p; }
+function viewPhoto(p) {
+  const v = document.getElementById("viewer");
+  v.querySelector("img").src = img(p, 1400);
+  v.style.display = "flex";
+}
+
+/* ===== 내 레퍼런스 사진은 내 PC에서 열 때만 =====
+   레퍼런스 폴더 사진(인스타 작가 사진, 릴스 장면)은 남의 작품이라 공개 사이트에는 올리지 않아요.
+   PC에서 열면 보이고, 인터넷 주소로 열면 Unsplash 사진만 보여요. */
+const IS_LOCAL = ["file:"].includes(location.protocol) || ["127.0.0.1", "localhost"].includes(location.hostname);
+STYLES.forEach(s => {
+  s.photos = s.photos.filter(p => IS_LOCAL || p.startsWith("http"));
+  if (!IS_LOCAL) s.ref = s.ref.replace(/^레퍼런스:/, "내 레퍼런스(PC에서만 보임):");
+});
+
+/* ===== 목록 ===== */
+let cur = null;
+STYLES.forEach(s => {
+  const b = document.createElement("button");
+  b.className = "card";
+  b.innerHTML = `<img class="sw" src="${img(s.photos[0], 200)}" loading="lazy"><div><b>${s.name}</b><span>${s.tags.join(" · ")}</span></div>`;
+  b.onclick = () => openStyle(s);
+  document.getElementById(s.group === "ref" ? "listRef" : "listPop").append(b);
+});
+function openStyle(s) {
+  cur = s;
+  document.getElementById("sGallery").innerHTML = s.photos.map(p =>
+    `<img src="${img(p, 500)}" loading="lazy" onclick="viewPhoto('${p}')">`).join("");
+  document.getElementById("sName").textContent = s.name;
+  document.getElementById("sDesc").textContent = s.desc;
+  document.getElementById("sRef").textContent = s.ref;
+  document.getElementById("sTags").innerHTML = s.tags.map(t => `<span>${t}</span>`).join("");
+  // 검색 링크: [핀터레스트 검색어, 인스타 해시태그, 유튜브 검색어]
+  const [pin, tag, yt] = s.search.map(encodeURIComponent);
+  document.getElementById("sSearch").innerHTML =
+    `<a href="https://www.pinterest.com/search/pins/?q=${pin}" target="_blank">📌 핀터레스트</a>` +
+    `<a href="https://www.instagram.com/explore/tags/${tag}/" target="_blank">📷 인스타 #${s.search[1]}</a>` +
+    `<a href="https://www.youtube.com/results?search_query=${yt}" target="_blank">▶️ 유튜브 강좌</a>`;
+  show("style");
+}
+
+/* ===== 단계별 가이드 ===== */
+let mode = "shoot", idx = 0;
+function startSteps(m) { mode = m; idx = 0; renderStep(); show("steps"); }
+function renderStep() {
+  const list = cur[mode], total = list.length, isShoot = mode === "shoot";
+  const [a, b, c, d] = list[idx];
+  document.getElementById("bar").style.width = ((idx + 1) / total * 100) + "%";
+  document.getElementById("stNo").textContent = `${isShoot ? "📷 촬영" : "🖼 편집 (아이폰 사진 앱 → 편집 → 조절)"} · ${idx + 1} / ${total}`;
+  document.getElementById("stTitle").textContent = a;
+  document.getElementById("stValue").textContent = b;
+  document.getElementById("stValue").style.fontSize = b.length > 8 ? "22px" : "44px";
+  document.getElementById("stWhy").textContent = c;
+  const tip = document.getElementById("stTip");
+  tip.textContent = d || "";
+  tip.style.display = d ? "block" : "none";
+  const last = idx === total - 1;
+  document.getElementById("nextBtn").textContent = last ? (isShoot ? "📷 구도 연습하기" : "✅ 완료") : "다음 →";
+}
+function move(dir) {
+  const total = cur[mode].length;
+  if (dir > 0 && idx === total - 1) {
+    if (mode === "shoot") openCamera(); else show("style");
+    return;
+  }
+  idx = Math.max(0, Math.min(total - 1, idx + dir));
+  renderStep();
+}
+
+/* ===== 구도 연습 카메라 ===== */
+const GRIDS = {
+  thirds: [[33.3,0,33.3,100],[66.6,0,66.6,100],[0,33.3,100,33.3],[0,66.6,100,66.6]],
+  center: [[50,0,50,100],[0,50,100,50],[45,50,55,50],[50,45,50,55]],
+  letterbox: [[33.3,0,33.3,100],[66.6,0,66.6,100],[0,33.3,100,33.3],[0,66.6,100,66.6]],
+};
+const video = document.getElementById("video");
+let stream = null;
+async function openCamera() {
+  show("camera");
+  const g = document.getElementById("grid");
+  let svg = GRIDS[cur.grid].map(([x1,y1,x2,y2]) =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(255,255,255,.6)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
+  if (cur.grid === "letterbox") svg += `<rect x="0" y="0" width="100" height="20" fill="rgba(0,0,0,.6)"/><rect x="0" y="80" width="100" height="20" fill="rgba(0,0,0,.6)"/>`;
+  g.innerHTML = svg;
+  document.getElementById("camTip").innerHTML = "<b>체크리스트</b><br>" + cur.shoot.map(s => `• ${s[0]}: ${s[1]}`).join("<br>") +
+    (cur.grid === "letterbox" ? "<br><br>🎬 위아래 어두운 띠 = 나중에 16:9로 잘릴 부분이에요. 중요한 건 가운데에 넣으세요." : "");
+  const msg = document.getElementById("camMsg");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    video.srcObject = stream; msg.style.display = "none";
+  } catch (e) {
+    msg.style.display = "block";
+    msg.textContent = "카메라를 쓸 수 없어요. (아이폰에서는 https 주소에서만 켜져요)";
+  }
+}
+function stopCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+</script>
+</body>
+</html>
