@@ -23,6 +23,10 @@
   img.sw { object-fit: cover; }
   .gallery { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px; }
   .gallery img { flex: 0 0 auto; height: 240px; width: auto; min-width: 150px; max-width: 85%; scroll-snap-align: start; object-fit: cover; border-radius: 8px; background: #222; }
+  .gallery .mine { position: relative; flex: 0 0 auto; scroll-snap-align: start; }
+  .gallery .mine img { max-width: none; border: 2px solid #f0c36a; }
+  .gallery .mine button { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: rgba(0,0,0,.7); font-size: 16px; }
+  .add-ref { border: 1px dashed #666; background: none; width: 100%; }
   #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.95); display: none; align-items: center; justify-content: center; z-index: 9; }
   #viewer img { max-width: 100%; max-height: 100%; }
   .tags { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -62,7 +66,9 @@
   <button class="back" onclick="show('home')">← 목록</button>
   <h1 id="sName"></h1>
   <div class="gallery" id="sGallery"></div>
-  <div class="sub" style="font-size:11px">← 옆으로 넘겨보기 · 탭하면 크게 · 예시: 내 레퍼런스 사진·영상 장면 / Unsplash</div>
+  <div class="sub" style="font-size:11px">← 옆으로 넘겨보기 · 탭하면 크게 · 노란 테두리 = 내가 추가한 사진</div>
+  <button class="add-ref" onclick="document.getElementById('refInput').click()">＋ 내 레퍼런스 추가 (앨범에서 선택 · 이 폰에만 저장)</button>
+  <input type="file" id="refInput" accept="image/*" multiple hidden>
   <div class="sub" id="sDesc"></div>
   <div class="tags" id="sTags"></div>
   <div class="sub" id="sRef"></div>
@@ -341,6 +347,56 @@ function viewPhoto(p) {
   v.style.display = "flex";
 }
 
+/* ===== 내가 추가한 레퍼런스 (이 기기 브라우저 안에만 저장: IndexedDB) ===== */
+const DB = new Promise((ok, fail) => {
+  const r = indexedDB.open("photo-coach", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("refs", { keyPath: "id", autoIncrement: true }).createIndex("style", "style");
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => fail(r.error);
+});
+async function store(mode) { return (await DB).transaction("refs", mode).objectStore("refs"); }
+const done = req => new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
+async function getRefs(styleId) { return done((await store("readonly")).index("style").getAll(styleId)); }
+async function addRef(styleId, blob) { return done((await store("readwrite")).add({ style: styleId, blob, t: Date.now() })); }
+async function delRef(id) { return done((await store("readwrite")).delete(id)); }
+
+// 큰 사진은 긴 쪽 1600px JPEG로 줄여서 저장 (폰 용량 아끼기)
+function shrink(file) {
+  return new Promise(ok => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(im.width, im.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(im.src);
+      c.toBlob(ok, "image/jpeg", 0.85);
+    };
+    im.src = URL.createObjectURL(file);
+  });
+}
+document.getElementById("refInput").onchange = async e => {
+  for (const f of e.target.files) await addRef(cur.id, await shrink(f));
+  e.target.value = "";
+  renderGallery();
+};
+
+let shownUrls = [];
+async function renderGallery() {
+  shownUrls.forEach(u => URL.revokeObjectURL(u));
+  let mine = [];
+  try { mine = (await getRefs(cur.id)).sort((a, b) => b.t - a.t); } catch (e) {}
+  shownUrls = mine.map(r => URL.createObjectURL(r.blob));
+  document.getElementById("sGallery").innerHTML =
+    mine.map((r, i) => `<div class="mine"><img src="${shownUrls[i]}" onclick="viewPhoto('${shownUrls[i]}')"><button onclick="removeRef(${r.id})" aria-label="삭제">✕</button></div>`).join("") +
+    cur.photos.map(p => `<img src="${img(p, 500)}" loading="lazy" onclick="viewPhoto('${p}')">`).join("");
+}
+async function removeRef(id) {
+  if (!window.confirm("이 사진을 내 레퍼런스에서 지울까요?")) return;
+  await delRef(id);
+  renderGallery();
+}
+
 /* ===== 내 레퍼런스 사진은 내 PC에서 열 때만 =====
    레퍼런스 폴더 사진(인스타 작가 사진, 릴스 장면)은 남의 작품이라 공개 사이트에는 올리지 않아요.
    PC에서 열면 보이고, 인터넷 주소로 열면 Unsplash 사진만 보여요. */
@@ -361,8 +417,7 @@ STYLES.forEach(s => {
 });
 function openStyle(s) {
   cur = s;
-  document.getElementById("sGallery").innerHTML = s.photos.map(p =>
-    `<img src="${img(p, 500)}" loading="lazy" onclick="viewPhoto('${p}')">`).join("");
+  renderGallery();
   document.getElementById("sName").textContent = s.name;
   document.getElementById("sDesc").textContent = s.desc;
   document.getElementById("sRef").textContent = s.ref;
